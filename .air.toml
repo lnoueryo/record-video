@@ -1,0 +1,17 @@
+# .air.toml
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/main ."
+  bin = "tmp/main"
+  include_ext = ["go"]
+  exclude_dir = ["tmp", "vendor"]
+  delay = 1000  # ファイル変更検知のデバウンス(ms)
+
+[log]
+  time = true
+
+[serve]
+  cmd = "./tmp/main"
+  restart_delay = 500
