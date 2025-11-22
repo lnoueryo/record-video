@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"os"
 	"os/exec"
@@ -16,11 +17,6 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-type SDPInfo struct {
-	Codec string
-	Port  int
-}
-
 const sdpTemplate = `v=0
 o=- 0 0 IN IP4 127.0.0.1
 s={{.Codec}} stream
@@ -30,33 +26,40 @@ m=video {{.Port}} RTP/AVP 96
 a=rtpmap:96 {{.Codec}}/90000
 `
 
-// 🔹 ffmpegをローカルで起動する
-func RunLocalFFmpeg(id string, trackCodec string) (int, *exec.Cmd, io.WriteCloser, error) {
-	codec := normalizeCodec(trackCodec)
+type sdpInfo struct {
+	Codec string
+	Port  int
+}
 
-	randPort := 50000 + (time.Now().Nanosecond() % 10000)
+func normalizeCodec(codec string) string {
+	if codec == "video/VP8" {
+		return "VP8"
+	}
+	if codec == "video/H264" {
+		return "H264"
+	}
+	return "VP8"
+}
 
-	outputDir := filepath.Join(".", "output")
-	os.MkdirAll(outputDir, 0755)
-	outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.mp4", uuid.New().String()))
+func RunLocalFFmpeg(t *webrtc.TrackRemote) (int, *exec.Cmd, io.WriteCloser, error) {
 
-	cmd := exec.Command(
-		"ffmpeg",
-		"-loglevel", "info",
-		"-protocol_whitelist", "file,pipe,udp,rtp,fd",
-		"-fflags", "nobuffer+genpts",
-		"-flags", "low_delay",
-		"-use_wallclock_as_timestamps", "1",
-		"-i", "-",
-		"-r", "30",
-		"-c:v", "libx264",
-		"-preset", "ultrafast",
-		"-tune", "zerolatency",
-		"-movflags", "+faststart",
-		"-f", "mp4", fmt.Sprintf("./output/%s.mp4", uuid.New().String()),
-	)
+	rand.Seed(time.Now().UnixNano())
+	port := 50000 + rand.Intn(10000)
 
-	// 標準出力/エラーをターミナルへ
+	codec := normalizeCodec(t.Codec().MimeType)
+
+	out := filepath.Join("output", uuid.New().String()+".webm")
+	os.MkdirAll("output", 0755)
+
+    cmd := exec.Command(
+        "ffmpeg",
+        "-loglevel", "info",
+        "-protocol_whitelist", "file,pipe,udp,rtp,fd",
+        "-i", "-",          // ← 成功した方式に戻す
+        "-c:v", "copy",     // ← 成功した方式に戻す
+        out,
+    )
+
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
@@ -65,57 +68,43 @@ func RunLocalFFmpeg(id string, trackCodec string) (int, *exec.Cmd, io.WriteClose
 		return 0, nil, nil, err
 	}
 
-	fmt.Println("🎬 Starting ffmpeg process locally…")
+	// FFmpeg 起動
 	if err := cmd.Start(); err != nil {
-		return 0, nil, nil, fmt.Errorf("failed to start ffmpeg: %w", err)
+		return 0, nil, nil, err
 	}
 
-	// SDP送信
-	sdpInfo := SDPInfo{Codec: codec, Port: randPort}
-	var sdpBuf bytes.Buffer
+	// SDP 書き込み
+	var buf bytes.Buffer
 	tmpl := template.Must(template.New("sdp").Parse(sdpTemplate))
-	tmpl.Execute(&sdpBuf, sdpInfo)
+	tmpl.Execute(&buf, sdpInfo{Codec: codec, Port: port})
 
-	fmt.Println("🟢 Sending SDP to ffmpeg stdin...")
-	stdin.Write(sdpBuf.Bytes())
-	stdin.Close()
+	stdin.Write(buf.Bytes())
+	stdin.Close() // SDP 一度書いたら閉じる
 
-	fmt.Printf("✅ ffmpeg started on port %d, saving to %s\n", randPort, outputFile)
-
-	return randPort, cmd, stdin, nil
+	return port, cmd, stdin, nil
 }
 
-// 🔹 RTP送信
+
 func SendRTPToLocalFFmpeg(ctx context.Context, t *webrtc.TrackRemote, port int) {
-    addrStr := fmt.Sprintf("127.0.0.1:%d", port)
-    conn, _ := net.Dial("udp", addrStr)
-    defer conn.Close()
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	conn, _ := net.Dial("udp", addr)
+	defer conn.Close()
 
-    fmt.Println("🎬 Sending RTP packets to", addrStr)
-    buf := make([]byte, 1500)
+	buf := make([]byte, 1500)
 
-    for {
-        select {
-        case <-ctx.Done():
-            fmt.Println("🛑 Stopping RTP send")
-            return
-        default:
-            n, _, err := t.Read(buf)
-            if err != nil {
-                fmt.Println("❌ Read error:", err)
-                return
-            }
-            conn.Write(buf[:n])
-        }
-    }
-}
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("🛑 RTP send stopped")
+			return
 
-func normalizeCodec(mime string) string {
-	if mime == "video/VP8" || mime == "VP8" {
-		return "VP8"
+		default:
+			n, _, err := t.Read(buf)
+			if err != nil {
+				fmt.Println("RTP read error:", err)
+				return
+			}
+			conn.Write(buf[:n])
+		}
 	}
-	if mime == "video/H264" || mime == "H264" {
-		return "H264"
-	}
-	return "VP8"
 }

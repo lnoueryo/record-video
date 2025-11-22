@@ -12,6 +12,8 @@ import (
 	"flag"
 	"fmt"
 	"live/local"
+	// "syscall"
+
 	// "live/workers"
 
 	"net/http"
@@ -53,6 +55,19 @@ type peerConnectionState struct {
 	peerConnection *webrtc.PeerConnection
 	websocket      *threadSafeWriter
 }
+
+// log保存
+// func init() {
+//     logfile, err := os.OpenFile("all.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+//     if err != nil {
+//         panic(err)
+//     }
+
+//     // stdout を all.log に向ける
+//     syscall.Dup2(int(logfile.Fd()), int(os.Stdout.Fd()))
+//     // stderr も all.log に向ける
+//     syscall.Dup2(int(logfile.Fd()), int(os.Stderr.Fd()))
+// }
 
 func main() {
 	// Parse the flags passed to program
@@ -142,7 +157,6 @@ func removeTrack(t *webrtc.TrackLocalStaticRTP) {
 func signalPeerConnections() {
 	listLock.Lock()
 	defer func() {
-		fmt.Println(len(peerConnections))
 		listLock.Unlock()
 		dispatchKeyFrame()
 	}()
@@ -616,7 +630,7 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 				if t.Kind() == webrtc.RTPCodecTypeAudio {
 					continue
 				}
-
+				drainTrack(t, 300)
 				recorder.Start(t)
 			}
 		case "stop-record":
@@ -633,28 +647,33 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-// [sdp @ 0x14472fe10] max delay reached. need to consume packet
-// [sdp @ 0x14472fe10] RTP: missed 65116 packets
-// [sdp @ 0x14472fe10] RTP: PT=60: bad cseq 5afc expected=5c9f
-// [sdp @ 0x14472fe10] max delay reached. need to consume packet
-// [sdp @ 0x14472fe10] RTP: missed 65116 packets
-// [sdp @ 0x14472fe10] RTP: PT=60: bad cseq 5afc expected=5c9f
-// [sdp @ 0x14472fe10] max delay reached. need to consume packet
-// [sdp @ 0x14472fe10] RTP: missed 65116 packets
-// [sdp @ 0x14472fe10] RTP: PT=60: bad cseq 5afc expected=5c9f
-// frame=   15 fps=0.0 q=20.0 size=       0KiB time=00:00:00.53 bitrate=   0.7kbits/s dup=0 drop=49 speed=1.06x elaframe=   31 fps= 31 q=21.0 size=       0KiB time=00:00:01.06 bitrate=   0.4kbits/s dup=0 drop=49 speed=1.06x elaframe=   46 fps= 30 q=19.0 size=     256KiB time=00:00:01.56 bitrate=1338.9kbits/s dup=0 drop=49 speed=1.04x elaframe=   61 fps= 30 q=21.0 size=     256KiB time=00:00:02.06 bitrate=1014.9kbits/s dup=0 drop=49 speed=1.03x elaframe=   76 fps= 30 q=19.0 size=     256KiB time=00:00:02.56 bitrate= 817.2kbits/s dup=0 drop=49 speed=1.02x elaframe=   91 fps= 30 q=20.0 size=     512KiB time=00:00:03.06 bitrate=1367.8kbits/s dup=3 drop=51 speed=1.02x elaframe=  106 fps= 30 q=19.0 size=     512KiB time=00:00:03.56 bitrate=1176.1kbits/s dup=3 drop=52 speed=1.01x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-// frame=  121 fps= 30 q=17.0 size=     512KiB time=00:00:04.06 bitrate=1031.5kbits/s dup=3 drop=52 speed=1.01x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-//     Last message repeated 12 times
-// frame=  136 fps= 30 q=18.0 size=     512KiB time=00:00:04.56 bitrate= 918.5kbits/s dup=3 drop=52 speed=1.01x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-//     Last message repeated 17 times
-// frame=  152 fps= 30 q=19.0 size=     512KiB time=00:00:05.10 bitrate= 822.5kbits/s dup=3 drop=52 speed=1.01x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-//     Last message repeated 17 times
-// frame=  166 fps= 30 q=17.0 size=     768KiB time=00:00:05.56 bitrate=1130.3kbits/s dup=4 drop=53 speed=   1x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-//     Last message repeated 39 times
-// frame=  181 fps= 30 q=19.0 size=     768KiB time=00:00:06.06 bitrate=1037.1kbits/s dup=6 drop=55 speed=   1x ela[sdp @ 0x14472fe10] RTP: dropping old packet received too late
-//     Last message repeated 5 times
-// frame=  197 fps= 30 q=19.0 size=     768KiB time=00:00:06.60 bitrate= 953.3kbits/s dup=6 drop=55 speed=1.01x elaframe=  212 fps= 30 q=19.0 size=     768KiB time=00:00:07.10 bitrate= 886.2kbits/s dup=6 drop=55 speed=1.01x elaframe=  227 fps= 30 q=21.0 size=    1024KiB time=00:00:07.60 bitrate=1103.8kbits/s dup=6 drop=55 speed=1.01x elaframe=  242 fps= 30 q=20.0 size=    1024KiB time=00:00:08.10 bitrate=1035.7kbits/s dup=6 drop=55 speed=1.01x elaframe=  257 fps= 30 q=20.0 size=    1024KiB time=00:00:08.60 bitrate= 975.5kbits/s dup=6 drop=55 speed=   1x elaframe=  272 fps= 30 q=21.0 size=    1280KiB time=00:00:09.10 bitrate=1152.3kbits/s dup=7 drop=56 speed=   1x elaframe=  287 fps= 30 q=19.0 size=    1280KiB time=00:00:09.60 bitrate=1092.3kbits/s dup=7 drop=56 speed=   1x elaframe=  302 fps= 30 q=20.0 size=    1280KiB time=00:00:10.10 bitrate=1038.2kbits/s dup=7 drop=56 speed=   1x elaframe=  318 fps= 30 q=20.0 size=    1536KiB time=00:00:10.63 bitrate=1183.4kbits/s dup=7 drop=56 speed=1.01x elaframe=  333 fps= 30 q=19.0 size=    1536KiB time=00:00:11.13 bitrate=1130.2kbits/s dup=7 drop=56 speed=1.01x elaframe=  348 fps= 30 q=19.0 size=    1536KiB time=00:00:11.63 bitrate=1081.7kbits/s dup=7 drop=56 speed=   1x elaframe=  363 fps= 30 q=18.0 size=    1536KiB time=00:00:12.13 bitrate=1037.1kbits/s dup=8 drop=57 speed=   1x elaframe=  378 fps= 30 q=18.0 size=    1792KiB time=00:00:12.63 bitrate=1162.0kbits/s dup=8 drop=57 speed=   1x elaframe=  393 fps= 30 q=18.0 size=    1792KiB time=00:00:13.13 bitrate=1117.8kbits/s dup=8 drop=57 speed=   1x elaframe=  408 fps= 30 q=21.0 size=    1792KiB time=00:00:13.63 bitrate=1076.8kbits/s dup=8 drop=57 speed=   1x elaframe=  423 fps= 30 q=20.0 size=    1792KiB time=00:00:14.13 bitrate=1038.7kbits/s dup=8 drop=57 speed=   1x elaframe=  438 fps= 30 q=21.0 size=    2048KiB time=00:00:1
-// Helper to make Gorilla Websockets threadsafe.
+
+func drainTrack(t *webrtc.TrackRemote, ms int) {
+    deadline := time.Now().Add(time.Duration(ms) * time.Millisecond)
+    buf := make([]byte, 1500)
+
+    for time.Now().Before(deadline) {
+        // Deadline は効かない事がある → goroutine & select で強制タイムアウト
+        rtpCh := make(chan error, 1)
+
+        go func() {
+            _, _, err := t.Read(buf)
+            rtpCh <- err
+        }()
+
+        select {
+        case err := <-rtpCh:
+            if err != nil {
+                // timeout / closed は捨てて続行
+                continue
+            }
+        case <-time.After(5 * time.Millisecond):
+            // timeout (正常) → 次のループへ
+            continue
+        }
+    }
+}
+
 type threadSafeWriter struct {
 	*websocket.Conn
 	sync.Mutex
@@ -666,8 +685,3 @@ func (t *threadSafeWriter) WriteJSON(v any) error {
 
 	return t.Conn.WriteJSON(v)
 }
-
-// TODO
-// 今のコマンドでだいぶ良くなったが謎の遅延が2-4秒で起きる
-// コンテナ作成して録画後そのコンテナを破棄し、しばらく経ってから同じ動作を繰り返すと数秒でもなぜか1分くらいの動画になる
-// コンテナからローカルに変えるとこの現象がなくなったかも？
