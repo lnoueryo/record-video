@@ -630,48 +630,35 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 				if t.Kind() == webrtc.RTPCodecTypeAudio {
 					continue
 				}
-				drainTrack(t, 300)
 				recorder.Start(t)
 			}
 		case "stop-record":
 			fmt.Println("stop container")
+
+			// Data は string なので []byte にする
+			var payload struct {
+				LastTimestamp uint64 `json:"lastTimestamp"`
+			}
+
+			// string → []byte に変換してから Unmarshal
+			if err := json.Unmarshal([]byte(message.Data), &payload); err != nil {
+				fmt.Println("❌ JSON parse error:", err)
+			}
+
+			stopTS := payload.LastTimestamp
+			fmt.Println("🟡 Stop requested at timestamp:", stopTS)
+
 			for id := range trackRemotes {
 				t := trackRemotes[id]
 				if t.Kind() == webrtc.RTPCodecTypeAudio {
 					continue
 				}
-				recorder.Stop(t)
+				recorder.Stop(t, stopTS)
 			}
 		default:
 			log.Errorf("unknown message: %+v", message)
 		}
 	}
-}
-
-func drainTrack(t *webrtc.TrackRemote, ms int) {
-    deadline := time.Now().Add(time.Duration(ms) * time.Millisecond)
-    buf := make([]byte, 1500)
-
-    for time.Now().Before(deadline) {
-        // Deadline は効かない事がある → goroutine & select で強制タイムアウト
-        rtpCh := make(chan error, 1)
-
-        go func() {
-            _, _, err := t.Read(buf)
-            rtpCh <- err
-        }()
-
-        select {
-        case err := <-rtpCh:
-            if err != nil {
-                // timeout / closed は捨てて続行
-                continue
-            }
-        case <-time.After(5 * time.Millisecond):
-            // timeout (正常) → 次のループへ
-            continue
-        }
-    }
 }
 
 type threadSafeWriter struct {

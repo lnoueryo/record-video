@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"live/record"
 	"os/exec"
-	"syscall"
-	"time"
 
 	"github.com/pion/webrtc/v4"
 )
 
 type Recorder struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	cmd    *exec.Cmd
+	ctx              context.Context
+	cancel           context.CancelFunc
+	cmd              *exec.Cmd
+	stopAtRtpTS      uint32
+	startRtpTS       uint32
 }
 
 func NewRecorder() record.IRecord {
@@ -22,57 +22,35 @@ func NewRecorder() record.IRecord {
 }
 
 func (r *Recorder) Start(t *webrtc.TrackRemote) {
-	ctx, cancel := context.WithCancel(context.Background())
-	r.ctx = ctx
-	r.cancel = cancel
 
-	port, cmd, _, err := RunLocalFFmpeg(t)
-	if err != nil {
-		fmt.Println("Error: ", err)
-		return
-	}
+    // ★★★ 最重要：状態リセット ★★★
+    r.startRtpTS = 0
+    r.stopAtRtpTS = 0
 
-	r.cmd = cmd
+    ctx, cancel := context.WithCancel(context.Background())
+    r.ctx = ctx
+    r.cancel = cancel
 
-	go func() {
-		<-ctx.Done()
-		if r.cmd != nil && r.cmd.Process != nil {
-            time.Sleep(4 * time.Second)
-			fmt.Println("kill ffmpeg")
-			r.cmd.Process.Signal(syscall.SIGTERM)
-		}
-	}()
-	fmt.Println("FFmpeg port:", port)
+    port, cmd, _, err := RunLocalFFmpeg(t)
+    if err != nil {
+        fmt.Println("Error:", err)
+        return
+    }
 
-	go SendRTPToLocalFFmpeg(ctx, t, port)
+    r.cmd = cmd
+    fmt.Println("FFmpeg port:", port)
+
+    go SendRTPToLocalFFmpeg(ctx, t, port, r)
 }
 
-func (r *Recorder) Stop(t *webrtc.TrackRemote) {
-	fmt.Println("🟡 Stopping recording...")
-	if r.cancel != nil {
-		r.cancel()
-	}
+func (r *Recorder) Stop(t *webrtc.TrackRemote, stopClientTimestampMs uint64) {
+	// ★ JS の timestamp(μs) → ms に変換済みで来る前提
+	// ★ ms を 90kHz の RTP timestamp に変換
+	stopRtp := uint32(stopClientTimestampMs * 90)
 
-	// graceful stop
-	if r.cmd != nil {
-		if stdin, err := r.cmd.StdinPipe(); err == nil {
-			fmt.Println("🟡 Sending 'q' to ffmpeg stdin for graceful stop")
-			stdin.Write([]byte("q\n"))
-			stdin.Close()
-		}
+	// ★ 基準を startRtpTS に合わせる
+	r.stopAtRtpTS = r.startRtpTS + stopRtp
 
-		done := make(chan struct{})
-		go func() {
-			r.cmd.Wait()
-			close(done)
-		}()
-
-		select {
-		case <-done:
-			fmt.Println("✅ ffmpeg exited normally")
-		case <-time.After(10 * time.Second):
-			fmt.Println("⚠️ Timeout, forcing kill")
-			r.cmd.Process.Kill()
-		}
-	}
+	fmt.Printf("🟡 Calculated stopAtRtpTS = %d (start=%d + %d)\n",
+		r.stopAtRtpTS, r.startRtpTS, stopRtp)
 }

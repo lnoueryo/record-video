@@ -23,7 +23,7 @@ func (r *Recorder) Start(t *webrtc.TrackRemote) {
 	// containerName := fmt.Sprintf("ffmpeg-worker-%s", id)
 	go SendRTPToContainer(t, ip, port)
 }
-func (r *Recorder) Stop(t *webrtc.TrackRemote) {
+func (r *Recorder) Stop(t *webrtc.TrackRemote, stopTimestamp uint64) {
 	err := StopContainer(t.ID());if err != nil {
 		fmt.Println("❌ stop container error:", err)
 	}
