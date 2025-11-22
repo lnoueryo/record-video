@@ -22,6 +22,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/pion/logging"
 	"github.com/pion/rtcp"
@@ -40,7 +41,7 @@ var (
 	listLock        sync.RWMutex
 	peerConnections []peerConnectionState
 	trackLocals     map[string]*webrtc.TrackLocalStaticRTP
-	trackRemotes map[string]*webrtc.TrackRemote
+	trackRemotes map[string]*RemoteTracks
 	log = logging.NewDefaultLoggerFactory().NewLogger("sfu-ws")
 	recorder = local.NewRecorder()
 	// recorder = workers.NewRecorder()
@@ -52,8 +53,14 @@ type websocketMessage struct {
 }
 
 type peerConnectionState struct {
+	id string
 	peerConnection *webrtc.PeerConnection
 	websocket      *threadSafeWriter
+}
+
+type RemoteTracks struct {
+	video *webrtc.TrackRemote
+	audio *webrtc.TrackRemote
 }
 
 // log保存
@@ -75,7 +82,7 @@ func main() {
 
 	// Init other state
 	trackLocals = map[string]*webrtc.TrackLocalStaticRTP{}
-	trackRemotes = map[string]*webrtc.TrackRemote{}
+	trackRemotes = map[string]*RemoteTracks{}
 
 	// Read index.html from disk into memory, serve whenever anyone requests /
 	// for _, html := range [...] string{"index", "broadcast"} {
@@ -166,7 +173,7 @@ func signalPeerConnections() {
 		for _, pcState := range peerConnections {
 			for _, receiver := range pcState.peerConnection.GetReceivers() {
 				if track := receiver.Track(); track != nil {
-					activeTracks[track.ID()] = true
+					activeTracks[pcState.id] = true
 				}
 			}
 		}
@@ -321,10 +328,10 @@ func websocketHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
+	uid := uuid.NewString()
 	// Add our new PeerConnection to global list
 	listLock.Lock()
-	peerConnections = append(peerConnections, peerConnectionState{peerConnection, c})
+	peerConnections = append(peerConnections, peerConnectionState{uid, peerConnection, c})
 	listLock.Unlock()
 
 	// Trickle ICE. Emit server candidate to client
@@ -463,10 +470,10 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
+	uid := uuid.NewString()
 	// Add our new PeerConnection to global list
 	listLock.Lock()
-	peerConnections = append(peerConnections, peerConnectionState{peerConnection, c})
+	peerConnections = append(peerConnections, peerConnectionState{uid, peerConnection, c})
 	listLock.Unlock()
 
 	// Trickle ICE. Emit server candidate to client
@@ -512,7 +519,17 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 		log.Infof("Got remote track: Kind=%s, ID=%s, PayloadType=%d", t.Kind(), t.ID(), t.PayloadType())
 
 		// Create a track to fan out our incoming video to all peers
-		trackRemotes[t.ID()] = t
+		track, ok := trackRemotes[uid]
+		if !ok {
+			track = &RemoteTracks{}
+		}
+		if t.Kind() == webrtc.RTPCodecTypeAudio {
+			track.audio = t
+		}
+		if t.Kind() == webrtc.RTPCodecTypeVideo {
+			track.video = t
+		}
+		trackRemotes[uid] = track
 		addTrack(t)
 
       	fmt.Println("🎥 Codec:", t.Codec().MimeType)
@@ -618,20 +635,10 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 		case "start-record":
 			fmt.Println("Start run")
 			signalPeerConnections()
-			if len(trackRemotes) > 1 {
-				fmt.Println("trackRemotes: %s", len(trackRemotes))
+			track, ok := trackRemotes[uid]; if !ok {
 				return
 			}
-			for id := range trackRemotes {
-				t, ok := trackRemotes[id];if !ok {
-					fmt.Println("No track")
-					return
-				}
-				if t.Kind() == webrtc.RTPCodecTypeAudio {
-					continue
-				}
-				recorder.Start(t)
-			}
+			recorder.Start(track.video, track.audio)
 		case "stop-record":
 			fmt.Println("stop container")
 
@@ -648,13 +655,10 @@ func websocketBroadcastHandler(w http.ResponseWriter, r *http.Request) {
 			stopTS := payload.LastTimestamp
 			fmt.Println("🟡 Stop requested at timestamp:", stopTS)
 
-			for id := range trackRemotes {
-				t := trackRemotes[id]
-				if t.Kind() == webrtc.RTPCodecTypeAudio {
-					continue
-				}
-				recorder.Stop(t, stopTS)
+			track, ok := trackRemotes[uid]; if !ok {
+				return
 			}
+			recorder.Stop(track.video, track.audio, stopTS)
 		default:
 			log.Errorf("unknown message: %+v", message)
 		}

@@ -27,7 +27,7 @@
     let pc;
     let lastTimestamp = null;   // ← ★停止位置として送る timestamp
 
-    navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+    navigator.mediaDevices.getUserMedia({ video: true, audio: true })
     .then(stream => {
 
       //
