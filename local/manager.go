@@ -57,7 +57,7 @@ func RunLocalFFmpeg(t *webrtc.TrackRemote) (int, *exec.Cmd, io.WriteCloser, erro
 		"ffmpeg",
 		"-protocol_whitelist", "file,pipe,udp,rtp,fd",
 		"-i", "-",          // SDP入力
-		"-c:v", "copy",     // VP8 構造のまま保存
+		"-c:v", "libvpx",     // VP8 構造のまま保存
 		out,
 	)
 

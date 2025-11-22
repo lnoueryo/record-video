@@ -127,7 +127,7 @@
 
     function stopRecord() {
       console.log('stop');
-      const lastTimestampMs = lastTimestamp / 1000
+      const lastTimestampMs = Math.floor(lastTimestamp / 1000)
 
       // ==== ★ 停止時に timestamp を送信 ====
       ws.send(JSON.stringify({
