@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <title>HLS Player</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+</head>
+<body>
+    <video controls width="320">
+        <source src="output/c4bcaae3-b658-4953-a141-bca14876eae4.webm" type="video/webm" />
+    </video>
+    <video controls width="320">
+        <source src="output/9801a2fc-1f7a-4216-9d6c-900c6b755efe.webm" type="video/webm" />
+    </video>
+    <video controls width="320">
+        <source src="output/043aa009-bf2b-4ff7-9b46-2b9897726486.webm" type="video/webm" />
+    </video>
+    <video controls width="320">
+        <source src="output/a.webm" type="video/webm" />
+    </video>
+    <video id="video" controls autoplay muted style="width:100%;"></video>
+
+    <script>
+        const video = document.getElementById('video');
+        const src = "tmp/python/output/d699fb51-4c04-40be-b544-17466859472a.m3u8";
+
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = src; // Safari OK
+        } else if (Hls.isSupported()) {
+            const hls = new Hls();
+            hls.loadSource(src);
+            hls.attachMedia(video);
+        }
+    </script>
+</body>
+</html>
